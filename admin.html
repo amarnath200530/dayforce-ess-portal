@@ -91,7 +91,62 @@
 </div>
 
 <script src="js/config.js"></script>
-<script src="js/github.js"></script>
+<script>
+function getGhHeaders(isJson){
+  const h = {'Accept':'application/vnd.github+json'};
+  const t = localStorage.getItem('gh_token');
+  if(t) h['Authorization'] = 'Bearer ' + t.trim();
+  if(isJson) h['Content-Type'] = 'application/json';
+  return h;
+}
+async function sha256(text){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function apiUrl(path){
+  return 'https://api.github.com/repos/'+SITE.owner+'/'+SITE.repo+'/contents/'+path;
+}
+async function ghList(folder){
+  try{
+    const r = await fetch(apiUrl(folder)+'?ref='+SITE.branch+'&t='+Date.now(), {headers:getGhHeaders()});
+    if(!r.ok) return [];
+    const d = await r.json();
+    return Array.isArray(d) ? d.filter(f=>f.type==='file' && f.name!=='.gitkeep').sort((a,b)=>b.name.localeCompare(a.name)) : [];
+  }catch(e){ console.error(e); return []; }
+}
+async function ghPut(path, base64, message){
+  if(!localStorage.getItem('gh_token')) throw new Error('GitHub token missing. Save it in Step 1.');
+  let sha = null;
+  const c = await fetch(apiUrl(path)+'?ref='+SITE.branch+'&t='+Date.now(), {headers:getGhHeaders()});
+  if(c.ok) sha = (await c.json()).sha;
+  const body = {message:message, content:base64, branch:SITE.branch};
+  if(sha) body.sha = sha;
+  const r = await fetch(apiUrl(path), {method:'PUT', headers:getGhHeaders(true), body:JSON.stringify(body)});
+  const d = await r.json();
+  if(!r.ok) throw new Error((d.message||'GitHub error')+' (HTTP '+r.status+')');
+  return d;
+}
+async function ghDelete(path, message){
+  const c = await fetch(apiUrl(path)+'?ref='+SITE.branch+'&t='+Date.now(), {headers:getGhHeaders()});
+  if(!c.ok) return;
+  const sha = (await c.json()).sha;
+  const r = await fetch(apiUrl(path), {method:'DELETE', headers:getGhHeaders(true), body:JSON.stringify({message:message, sha:sha, branch:SITE.branch})});
+  if(!r.ok) throw new Error((await r.json()).message || 'Delete failed');
+}
+async function getUsers(){
+  try{
+    const r = await fetch(apiUrl('users.json')+'?ref='+SITE.branch+'&t='+Date.now(), {headers:getGhHeaders()});
+    if(!r.ok) return [];
+    const d = await r.json();
+    const raw = atob(d.content.replace(/\s/g,''));
+    return JSON.parse(decodeURIComponent(escape(raw)));
+  }catch(e){ console.warn(e); return []; }
+}
+async function saveUsers(arr){
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(arr,null,2))));
+  await ghPut('users.json', b64, 'Update users.json via Admin Panel');
+}
+</script>
 <script>
   // Guard: Admin only
   if (sessionStorage.getItem('ess_role') !== 'admin') {
