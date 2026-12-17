@@ -6,7 +6,7 @@ const SITE = {
   userName: "Amarnath Dhanapal",
   lastLogin: "30-Nov-2026 11:51:54 AM",
   adminUser: "admin",
-  adminPass: "ChangeMe123!", // CHANGE THIS PASSWORD
+  adminPass: "Ahtees@123", // CHANGE THIS PASSWORD
   items: {
     "investment-declaration": { title: "Investment Declaration", icon: "🧾", tab: "transactions" },
     "claim-reimbursements":   { title: "Claim Reimbursements",   icon: "💰", tab: "transactions" },
