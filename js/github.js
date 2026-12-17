@@ -1,49 +1,137 @@
-```js
-const ghHeaders = (json=false) => {
-  const h = {};
-  const t = localStorage.getItem('gh_token');
-  if(t) h.Authorization = 'token ' + t;
-  if(json) h['Content-Type'] = 'application/json';
-  return h;
-};
-async function sha256(txt){
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
-  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+// GitHub API Helper
+function getGhHeaders(isJson = false) {
+  const headers = {
+    'Accept': 'application/vnd.github.v3+json'
+  };
+  const token = localStorage.getItem('gh_token');
+  if (token) {
+    // Both 'token' and 'Bearer' work; Bearer is standard
+    headers['Authorization'] = `Bearer ${token.trim()}`;
+  }
+  if (isJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+  return headers;
 }
-async function ghList(folder){
-  const r = await fetch(`https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${folder}?ref=${SITE.branch}`, {headers: ghHeaders()});
-  if(!r.ok) return [];
-  const j = await r.json();
-  return Array.isArray(j) ? j.filter(x=>x.type==='file' && x.name!=='.gitkeep').sort((a,b)=>b.name.localeCompare(a.name)) : [];
+
+// SHA-256 Hash for passwords
+async function sha256(text) {
+  const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function ghPut(path, base64, message){
-  if(!localStorage.getItem('gh_token')) throw new Error('Save GitHub Token first in Admin Panel');
-  const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${path}`;
-  let sha = null;
-  const g = await fetch(url + `?ref=${SITE.branch}`, {headers: ghHeaders()});
-  if(g.ok) sha = (await g.json()).sha;
-  const r = await fetch(url, {method:'PUT', headers: ghHeaders(true),
-    body: JSON.stringify({message, content: base64, sha, branch: SITE.branch})});
-  if(!r.ok) throw new Error((await r.json()).message || 'Upload failed. Keep file under 1MB or upload manually on GitHub.');
-  return r.json();
+
+// List files in a repository folder
+async function ghList(folder) {
+  try {
+    const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${folder}?ref=${SITE.branch}&t=${Date.now()}`;
+    const res = await fetch(url, { headers: getGhHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data
+      .filter(f => f.type === 'file' && f.name !== '.gitkeep')
+      .sort((a, b) => b.name.localeCompare(a.name));
+  } catch (err) {
+    console.error("ghList error:", err);
+    return [];
+  }
 }
-async function ghDelete(path, message){
-  const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${path}`;
-  const g = await fetch(url + `?ref=${SITE.branch}`, {headers: ghHeaders()});
-  if(!g.ok) return;
-  const sha = (await g.json()).sha;
-  const r = await fetch(url, {method:'DELETE', headers: ghHeaders(true),
-    body: JSON.stringify({message, sha, branch: SITE.branch})});
-  if(!r.ok) throw new Error('Delete failed');
+
+// Upload or Update a file on GitHub
+async function ghPut(filePath, base64Content, commitMessage) {
+  const token = localStorage.getItem('gh_token');
+  if (!token) {
+    throw new Error('GitHub Token is missing. Please save it in Step 1 first.');
+  }
+
+  const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${filePath}`;
+
+  // 1. Check if the file already exists to obtain its SHA
+  let fileSha = null;
+  try {
+    const checkRes = await fetch(url + `?ref=${SITE.branch}&t=${Date.now()}`, {
+      headers: getGhHeaders()
+    });
+    if (checkRes.ok) {
+      const existing = await checkRes.json();
+      fileSha = existing.sha;
+    }
+  } catch (e) {
+    console.warn("File check exception:", e);
+  }
+
+  // 2. Build upload payload
+  const payload = {
+    message: commitMessage,
+    content: base64Content,
+    branch: SITE.branch
+  };
+  if (fileSha) {
+    payload.sha = fileSha;
+  }
+
+  // 3. Send PUT request
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: getGhHeaders(true),
+    body: JSON.stringify(payload)
+  });
+
+  const responseData = await res.json();
+  if (!res.ok) {
+    throw new Error(responseData.message || `GitHub error (${res.status})`);
+  }
+  return responseData;
 }
-async function getUsers(){
-  try{
-    const r = await fetch(`https://raw.githubusercontent.com/${SITE.owner}/${SITE.repo}/${SITE.branch}/users.json?t=${Date.now()}`);
-    return r.ok ? await r.json() : [];
-  }catch{ return []; }
+
+// Delete a file from GitHub
+async function ghDelete(filePath, commitMessage) {
+  const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/${filePath}`;
+  const checkRes = await fetch(url + `?ref=${SITE.branch}&t=${Date.now()}`, {
+    headers: getGhHeaders()
+  });
+  if (!checkRes.ok) return;
+
+  const existing = await checkRes.json();
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: getGhHeaders(true),
+    body: JSON.stringify({
+      message: commitMessage,
+      sha: existing.sha,
+      branch: SITE.branch
+    })
+  });
+
+  if (!res.ok) {
+    const errData = await res.json();
+    throw new Error(errData.message || 'Delete failed');
+  }
 }
-async function saveUsers(users){
-  const content = btoa(unescape(encodeURIComponent(JSON.stringify(users,null,2))));
-  await ghPut('users.json', content, 'Update users');
+
+// Get user accounts directly via GitHub API (no cache delays)
+async function getUsers() {
+  try {
+    const url = `https://api.github.com/repos/${SITE.owner}/${SITE.repo}/contents/users.json?ref=${SITE.branch}&t=${Date.now()}`;
+    const res = await fetch(url, { headers: getGhHeaders() });
+    if (!res.ok) return [];
+
+    const fileData = await res.json();
+    if (fileData.content) {
+      // Decode base64 UTF-8
+      const rawString = atob(fileData.content.replace(/\s/g, ''));
+      return JSON.parse(decodeURIComponent(escape(rawString)));
+    }
+    return [];
+  } catch (e) {
+    console.warn("Could not parse users.json:", e);
+    return [];
+  }
 }
-```
+
+// Save users array to users.json on GitHub
+async function saveUsers(usersArray) {
+  const jsonString = JSON.stringify(usersArray, null, 2);
+  const base64Data = btoa(unescape(encodeURIComponent(jsonString)));
+  await ghPut('users.json', base64Data, 'Update users.json via Admin Panel');
+}
