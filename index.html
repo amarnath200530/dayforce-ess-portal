@@ -1,0 +1,46 @@
+```html
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESS - Log In</title><link rel="stylesheet" href="css/style.css"></head>
+<body class="login-body"><div class="login-wrap">
+<div class="login-left"><div class="brand-big"><span class="b1">dayforce</span><span class="sep"></span><span class="b2">ESS</span></div></div>
+<form class="login-right" id="loginForm" autocomplete="off">
+<h2>Log In</h2><p class="muted">All fields are required</p>
+<div class="field"><input type="text" id="username" placeholder="Username" required><span class="ico">ⓘ</span></div>
+<div class="field"><input type="password" id="password" placeholder="Password" required><span class="ico" id="togglePwd" style="cursor:pointer">👁</span></div>
+<a href="#" class="link right">Forgot password?</a>
+<div class="radios"><label><input type="radio" name="role" checked> Employee</label><label><input type="radio" name="role"> Admin</label></div>
+<div class="captcha-row"><canvas id="captcha" width="170" height="50"></canvas><button type="button" id="refresh" class="refresh">⟳</button><input type="text" id="captchaInput" placeholder="Enter Captcha" required></div>
+<div class="error" id="err"></div>
+<button class="btn-primary" type="submit">Log In</button>
+<a href="#" class="link center">Forgot username/unlock account?</a>
+</form></div>
+<script src="js/config.js"></script><script src="js/github.js"></script>
+<script>
+let code="";
+function drawCaptcha(){
+  const chars="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  code=Array.from({length:6},()=>chars[Math.floor(Math.random()*chars.length)]).join("");
+  const c=document.getElementById("captcha"),x=c.getContext("2d");
+  x.clearRect(0,0,c.width,c.height);x.font="italic bold 24px sans-serif";x.fillStyle="#333";
+  [...code].forEach((ch,i)=>x.fillText(ch,12+i*25,33+(Math.random()*8-4)));
+  x.strokeStyle="#a33";x.beginPath();x.moveTo(10,40);x.lineTo(160,10);x.stroke();
+}
+drawCaptcha();refresh.onclick=drawCaptcha;
+togglePwd.onclick=()=>password.type=password.type==="password"?"text":"password";
+loginForm.onsubmit=async e=>{
+  e.preventDefault();
+  if(captchaInput.value!==code){err.textContent="Invalid captcha";drawCaptcha();captchaInput.value="";return;}
+  const u=username.value.trim(),p=password.value;
+  sessionStorage.setItem("ess_expiry",Date.now()+15*60*1000);
+  if(u===SITE.adminUser && p===SITE.adminPass){
+    sessionStorage.setItem("ess_role","admin");sessionStorage.setItem("ess_user",u);
+    location.href="admin.html";return;
+  }
+  const users=await getUsers();
+  const user=users.find(x=>x.username.toLowerCase()===u.toLowerCase());
+  if(user && user.passHash===await sha256(p)){
+    sessionStorage.setItem("ess_role","employee");sessionStorage.setItem("ess_user",user.username);
+    location.href="app.html";
+  }else{err.textContent="Invalid username or password";}
+};
+</script></body></html>
+```
