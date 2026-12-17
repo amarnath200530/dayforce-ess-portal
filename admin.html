@@ -1,0 +1,76 @@
+```html
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title><link rel="stylesheet" href="css/style.css">
+<style>.wrap{max-width:900px;margin:30px auto;padding:0 20px}.box{background:#fff;border:1px solid #ddd;border-radius:12px;padding:20px;margin-bottom:24px}input,select{padding:10px;margin:4px;border:1px solid #bbb;border-radius:6px}button{background:#1257d6;color:#fff;border:0;padding:10px 16px;border-radius:20px;cursor:pointer}button.danger{background:#c62828}</style></head>
+<body><div class="wrap"><h2>Admin Panel - GitHub Only</h2>
+<p><a href="app.html">Employee View</a> | <a href="#" onclick="sessionStorage.clear();location.href='index.html'">Logout</a></p>
+<div class="box"><h3>1. Save GitHub Token (for uploads)</h3>
+<input id="token" placeholder="Paste ghp_... token" style="width:65%"><button onclick="localStorage.setItem('gh_token',token.value.trim());alert('Saved in this browser')">Save Token</button>
+<p class="muted">Create token: GitHub Settings > Developer settings > Personal access tokens > Tokens (classic) > repo scope</p></div>
+<div class="box"><h3>2. Create / Reset Employee Accounts</h3>
+<input id="nu" placeholder="Username e.g. 0108484148"><input id="np" type="password" placeholder="Password"><input id="nd" placeholder="Display Name">
+<button onclick="createUser()">Create User</button><div id="users"></div></div>
+<div class="box"><h3>3. Upload Files to Folder (stored on GitHub)</h3>
+<select id="folder">
+<option value="investment-declaration">1. Investment Declaration</option>
+<option value="claim-reimbursements">2. Claim Reimbursements</option>
+<option value="flexi-planner">3. Flexi Planner</option>
+<option value="payslip">4. Payslip</option>
+<option value="it-computation">5. IT Computation</option>
+<option value="my-current-ctc">6. My Current CTC</option>
+<option value="my-earning-and-tax">7. My Earning & Tax</option>
+<option value="my-ctc-breakup">8. My CTC Breakup</option>
+<option value="pf-statement">PF Statement</option>
+<option value="form-16">My Signed Form 16</option>
+</select>
+<input type="file" id="file"><button onclick="upload()">Upload to GitHub</button>
+<div id="status"></div><ul id="files"></ul></div></div>
+<script src="js/config.js"></script><script src="js/github.js"></script>
+<script>
+if(sessionStorage.getItem('ess_role')!=='admin') location.href='index.html';
+token.value=localStorage.getItem('gh_token')||'';
+const usersEl=document.getElementById('users');
+async function loadUsers(){
+  const users=await getUsers();
+  usersEl.innerHTML=users.map((u,i)=>`<div style="padding:8px 0;border-bottom:1px solid #eee">${u.username} (${u.name||''}) <button onclick="resetUser(${i})">Reset Password</button> <button class="danger" onclick="delUser(${i})">Delete</button></div>`).join('')||'No employees yet';
+}
+async function createUser(){
+  if(!nu.value||!np.value) return alert('Enter username and password');
+  const users=await getUsers();
+  if(users.some(u=>u.username.toLowerCase()===nu.value.toLowerCase())) return alert('User exists');
+  users.push({username:nu.value.trim(),name:nd.value,passHash:await sha256(np.value),role:'employee'});
+  try{await saveUsers(users);alert('User created and saved to GitHub');loadUsers();}catch(e){alert(e.message)}
+}
+async function resetUser(i){
+  const p=prompt('New password');if(!p)return;
+  const users=await getUsers();users[i].passHash=await sha256(p);
+  try{await saveUsers(users);alert('Password reset');}catch(e){alert(e.message)}
+}
+async function delUser(i){
+  if(!confirm('Delete user?'))return;
+  const users=await getUsers();users.splice(i,1);
+  try{await saveUsers(users);loadUsers();}catch(e){alert(e.message)}
+}
+async function upload(){
+  if(!file.files[0])return alert('Choose file');
+  status.textContent='Uploading...';
+  const reader=new FileReader();
+  reader.onload=async()=>{
+    const base64=reader.result.split(',')[1];
+    try{
+      await ghPut(`${folder.value}/${file.files[0].name}`,base64,`Upload ${file.files[0].name} to ${folder.value}`);
+      status.textContent='Uploaded! Live in 1 minute.';loadFiles();
+    }catch(e){status.textContent='Error: '+e.message}
+  };
+  reader.readAsDataURL(file.files[0]);
+}
+async function loadFiles(){
+  const list=await ghList(folder.value);
+  files.innerHTML=list.map(f=>`<li>${f.name} - <a href="${f.download_url}" target="_blank">Download</a> <button class="danger" onclick="delFile('${f.name.replace(/'/g,"\\'")}')">Delete</button></li>`).join('')||'No files';
+}
+async function delFile(name){
+  if(!confirm('Delete '+name+' from GitHub?'))return;
+  try{await ghDelete(`${folder.value}/${name}`,'Delete '+name);loadFiles();}catch(e){alert(e.message)}
+}
+folder.onchange=loadFiles;loadUsers();loadFiles();
+</script></body></html>
+```
