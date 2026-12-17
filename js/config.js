@@ -1,7 +1,7 @@
 ``js
 const SITE = {
   owner: "amarnath200530", // your github username
-  repo: "ess-portal",
+  repo: "dayforce-ess-portal",
   branch: "main",
   userName: "Amarnath Dhanapal",
   lastLogin: "30-Nov-2026 11:51:54 AM",
