@@ -1,3 +1,8 @@
-```json
-[]
-```
+[
+  {
+    "username": "0108484148",
+    "displayName": "Amarnath Dhanapal",
+    "passHash": "52709b88bdb8d4a0f8f389cb8b57762715daed996ffaf89bcad5d9569ac929c8",
+    "role": "employee"
+  }
+]
